@@ -50,9 +50,11 @@ jobs:
             build-
 
       - name: Build
-        uses: coactions/setup-xvfb@v1
-        with:
-          run: .github/scripts/build.sh test${{ matrix.testGroup }}
+        env:
+          TEST_GROUP: ${{ matrix.testGroup }}
+        run: |
+          sudo apt-get install -y xvfb x11-xserver-utils
+          xvfb-run --auto-servernum .github/scripts/build.sh "test${TEST_GROUP}"
         if: runner.os == 'Linux'
 
       - name: Upload webdriver screenshots

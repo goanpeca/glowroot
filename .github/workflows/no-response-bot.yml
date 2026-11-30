@@ -1,7 +1,7 @@
 name: No Response
 
-# Both `issue_comment` and `scheduled` event types are required for this Action
-# to work properly.
+# Both `issue_comment` and `scheduled` event types are required for this
+# workflow to work properly.
 on:
   issue_comment:
     types: [created]
@@ -9,15 +9,18 @@ on:
     # Schedule for five minutes after the hour, every hour
     - cron: '5 * * * *'
 
+permissions: {}
+
 jobs:
   noResponse:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write # label, comment on, close and reopen issues
     steps:
-      - uses: lee-dohm/no-response@v0.5.0
-        with:
-          token: ${{ github.token }}
-          daysUntilClose: 30
-          closeComment: >
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DAYS_UNTIL_CLOSE: 30
+          CLOSE_COMMENT: >
             This issue has been auto-closed as awaiting feedback for 30 days.
             If you would like to continue discussing it, no problem!
             If you are the original author of this issue,
@@ -25,4 +28,64 @@ jobs:
             (sometime in the next hour).
             If you are not the original author, you can still leave a comment,
             but it won't trigger the bot to re-open the issue. Thanks!
-          responseRequiredLabel: "awaiting feedback"
+          RESPONSE_REQUIRED_LABEL: "awaiting feedback"
+          RESPONSE_REQUIRED_COLOR: ffffff
+        with:
+          script: |
+            // Same behavior as lee-dohm/no-response v0.5.0.
+            const label = process.env.RESPONSE_REQUIRED_LABEL;
+            const closeComment = process.env.CLOSE_COMMENT.trim();
+            const days = parseInt(process.env.DAYS_UNTIL_CLOSE, 10);
+            const { owner, repo } = context.repo;
+
+            if (context.eventName === 'schedule') {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: label });
+              } catch (e) {
+                await github.rest.issues.createLabel({
+                  owner, repo, name: label, color: process.env.RESPONSE_REQUIRED_COLOR,
+                });
+              }
+              const labeledEarlierThan = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+              const issues = await github.paginate(github.rest.search.issuesAndPullRequests, {
+                q: `repo:${owner}/${repo} is:issue is:open label:"${label}"`,
+                sort: 'updated',
+                order: 'desc',
+                per_page: 100,
+              });
+              for (const issue of issues) {
+                const events = await github.paginate(github.rest.issues.listEvents, {
+                  owner, repo, issue_number: issue.number, per_page: 100,
+                });
+                const event = events
+                  .reverse()
+                  .find((e) => e.event === 'labeled' && e.label && e.label.name === label);
+                if (!event || !(new Date(event.created_at) < labeledEarlierThan)) {
+                  continue;
+                }
+                core.info(`${owner}/${repo}#${issue.number} is being closed`);
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: issue.number, body: closeComment,
+                });
+                await github.rest.issues.update({
+                  owner, repo, issue_number: issue.number, state: 'closed',
+                });
+              }
+            } else if (context.eventName === 'issue_comment') {
+              const issue_number = context.payload.issue.number;
+              const commenter = context.payload.comment.user.login;
+              const { data: info } = await github.rest.issues.get({ owner, repo, issue_number });
+              const { data: labels } = await github.rest.issues.listLabelsOnIssue({
+                owner, repo, issue_number,
+              });
+              const isMarked = labels.map((l) => l.name).includes(label);
+              if (isMarked && info.user && info.user.login === commenter) {
+                core.info(`${owner}/${repo}#${issue_number} is being unmarked`);
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
+                if (info.state === 'closed' && info.user.login !== (info.closed_by && info.closed_by.login)) {
+                  await github.rest.issues.update({ owner, repo, issue_number, state: 'open' });
+                }
+              }
+            } else {
+              core.error(`Unrecognized event: ${context.eventName}`);
+            }

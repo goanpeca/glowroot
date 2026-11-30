@@ -36,9 +36,9 @@ jobs:
 #          restore-keys: |
 #            checker-
 #      - name: Build
-#        uses: coactions/setup-xvfb@v1
-#        with:
-#          run: .github/scripts/build.sh checker
+#        run: |
+#          sudo apt-get install -y xvfb x11-xserver-utils
+#          xvfb-run --auto-servernum .github/scripts/build.sh checker
 #        if: runner.os == 'Linux'
 
 #  saucelabs:
@@ -84,9 +84,9 @@ jobs:
 #          tunnelIdentifier: github-action-tunnel
 #          scVersion: 4.6.4
 #      - name: Build
-#        uses: coactions/setup-xvfb@v1
-#        with:
-#          run: .github/scripts/build.sh saucelabs${{ matrix.Group }}
+#        run: |
+#          sudo apt-get install -y xvfb x11-xserver-utils
+#          xvfb-run --auto-servernum .github/scripts/build.sh saucelabs${{ matrix.Group }}
 #        if: runner.os == 'Linux'
 
   deploy:
@@ -111,7 +111,7 @@ jobs:
           restore-keys: |
             deploy-
       - name: Build
-        uses: coactions/setup-xvfb@v1
-        with:
-          run: .github/scripts/build.sh deploy
+        run: |
+          sudo apt-get install -y xvfb x11-xserver-utils
+          xvfb-run --auto-servernum .github/scripts/build.sh deploy
         if: runner.os == 'Linux'
